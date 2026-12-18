@@ -1,0 +1,269 @@
+// ============================================================================
+// FIREBASE CONFIGURATION (Paste your Firebase Web App keys below)
+// ============================================================================
+// TO RESET A BUYER'S DEVICE IN FIREBASE CONSOLE:
+// 1. Open Firebase Console -> Firestore Database -> collection "access_codes"
+// 2. Open the buyer's code document (e.g., "JAMB2027-VIP1")
+// 3. Edit field "boundDeviceId" back to null (and optionally "activatedAt" to null)
+// ============================================================================
+export const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyC5flUTBIwJECA8I62yTu33qxC6XJAqXFE",
+  authDomain: "jamb-cbt-2026.firebaseapp.com",
+  projectId: "jamb-cbt-2026",
+  storageBucket: "jamb-cbt-2026.firebasestorage.app",
+  messagingSenderId: "549873314555",
+  appId: "1:549873314555:web:a75ecefbd2b3d31b39de5e",
+  measurementId: "G-Z99YV7JJNR",
+};
+
+const FIREBASE_APP_CDN = "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+const FIREBASE_FIRESTORE_CDN = "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+
+export const DEVICE_ID_STORAGE_KEY = "jamb_cbt_device_id";
+export const UNLOCKED_STORAGE_KEY = "jamb_cbt_unlocked";
+export const UNLOCKED_CODE_STORAGE_KEY = "jamb_cbt_code";
+
+interface FirebaseAppModule {
+  initializeApp: (config: typeof FIREBASE_CONFIG) => unknown;
+  getApps: () => unknown[];
+}
+
+interface FirestoreDocSnapshot {
+  exists: () => boolean;
+  data: () => Record<string, unknown> | undefined;
+}
+
+interface FirestoreTransaction {
+  get: (docRef: unknown) => Promise<FirestoreDocSnapshot>;
+  update: (docRef: unknown, data: Record<string, unknown>) => void;
+}
+
+interface FirebaseFirestoreModule {
+  getFirestore: (app: unknown) => unknown;
+  doc: (db: unknown, collectionName: string, docId: string) => unknown;
+  getDoc: (docRef: unknown) => Promise<FirestoreDocSnapshot>;
+  runTransaction: <T>(
+    db: unknown,
+    updateFunction: (transaction: FirestoreTransaction) => Promise<T>
+  ) => Promise<T>;
+  serverTimestamp: () => unknown;
+}
+
+let cachedClientsPromise: Promise<{
+  db: unknown;
+  firestore: FirebaseFirestoreModule;
+}> | null = null;
+
+export function isFirebaseConfigured(): boolean {
+  return (
+    Boolean(FIREBASE_CONFIG.apiKey) &&
+    Boolean(FIREBASE_CONFIG.projectId) &&
+    !FIREBASE_CONFIG.apiKey.includes("YOUR_FIREBASE_API_KEY") &&
+    !FIREBASE_CONFIG.projectId.includes("YOUR_PROJECT_ID")
+  );
+}
+
+/**
+ * Generates or retrieves a persistent random Device ID stored in localStorage.
+ * Uses crypto.randomUUID() with a cryptographically random fallback.
+ */
+export function getOrCreateDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+    if (existing && existing.trim().length >= 8) {
+      return existing.trim();
+    }
+
+    let generated = "";
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      generated = crypto.randomUUID();
+    } else if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+      generated = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    } else {
+      generated = `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    }
+
+    localStorage.setItem(DEVICE_ID_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return `session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+async function loadFirestoreClient() {
+  if (!isFirebaseConfigured()) {
+    throw new Error("FIREBASE_NOT_CONFIGURED");
+  }
+
+  if (!cachedClientsPromise) {
+    cachedClientsPromise = (async () => {
+      const [appMod, fsMod] = (await Promise.all([
+        import(/* @vite-ignore */ FIREBASE_APP_CDN),
+        import(/* @vite-ignore */ FIREBASE_FIRESTORE_CDN),
+      ])) as [FirebaseAppModule, FirebaseFirestoreModule];
+
+      const existingApps = appMod.getApps();
+      const app =
+        existingApps.length > 0 ? existingApps[0] : appMod.initializeApp(FIREBASE_CONFIG);
+      const db = fsMod.getFirestore(app);
+      return { db, firestore: fsMod };
+    })().catch((err) => {
+      cachedClientsPromise = null;
+      throw err;
+    });
+  }
+
+  return cachedClientsPromise;
+}
+
+export interface VerifyResult {
+  ok: boolean;
+  normalizedCode?: string;
+  error?: string;
+  notConfigured?: boolean;
+}
+
+/**
+ * Verifies an access code in Firestore `access_codes/{CODE}` inside a transaction
+ * and binds it to the current deviceId if unclaimed.
+ */
+export async function verifyAndBindAccessCode(rawCode: string): Promise<VerifyResult> {
+  const normalizedCode = rawCode.trim().toUpperCase();
+  if (!normalizedCode) {
+    return { ok: false, error: "Please enter your access code." };
+  }
+
+  if (!isFirebaseConfigured()) {
+    return {
+      ok: false,
+      notConfigured: true,
+      error:
+        "Firebase is not configured yet. Paste your FIREBASE_CONFIG keys in src/config/firebaseAccess.ts.",
+    };
+  }
+
+  const deviceId = getOrCreateDeviceId();
+
+  try {
+    const { db, firestore } = await loadFirestoreClient();
+    const docRef = firestore.doc(db, "access_codes", normalizedCode);
+
+    const outcome = await firestore.runTransaction<VerifyResult>(db, async (tx) => {
+      const snap = await tx.get(docRef);
+      if (!snap.exists()) {
+        return { ok: false, error: "Invalid or inactive access code." };
+      }
+
+      const data = snap.data() || {};
+      if (data.active !== true) {
+        return { ok: false, error: "Invalid or inactive access code." };
+      }
+
+      const bound = typeof data.boundDeviceId === "string" ? data.boundDeviceId.trim() : "";
+
+      if (!bound) {
+        tx.update(docRef, {
+          boundDeviceId: deviceId,
+          activatedAt: firestore.serverTimestamp(),
+        });
+        return { ok: true, normalizedCode };
+      }
+
+      if (bound === deviceId) {
+        return { ok: true, normalizedCode };
+      }
+
+      return {
+        ok: false,
+        error: "This access code is already linked to another device. Contact support to reset it.",
+      };
+    });
+
+    if (outcome.ok && outcome.normalizedCode) {
+      try {
+        localStorage.setItem(UNLOCKED_STORAGE_KEY, "true");
+        localStorage.setItem(UNLOCKED_CODE_STORAGE_KEY, outcome.normalizedCode);
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    return outcome;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.includes("permission-denied") || msg.includes("Missing or insufficient permissions")) {
+      return {
+        ok: false,
+        error:
+          "Firestore permission denied. Verify your Firestore Security Rules for access_codes.",
+      };
+    }
+    return {
+      ok: false,
+      error: "Unable to verify access code right now. Check your internet connection and try again.",
+    };
+  }
+}
+
+export interface ReloadCheckResult {
+  stillValid: boolean;
+  reason?: string;
+}
+
+/**
+ * Re-verifies an already-unlocked session on app reload when online and Firebase is configured.
+ * Gracefully stays unlocked when offline or when network errors prevent contacting Firestore.
+ */
+export async function reverifyUnlockedSessionOnReload(): Promise<ReloadCheckResult> {
+  try {
+    const isUnlocked = localStorage.getItem(UNLOCKED_STORAGE_KEY) === "true";
+    if (!isUnlocked) return { stillValid: false };
+
+    const savedCode = (localStorage.getItem(UNLOCKED_CODE_STORAGE_KEY) || "").trim().toUpperCase();
+    if (!savedCode) {
+      // Dev preview unlock without a code or legacy flag
+      return { stillValid: !isFirebaseConfigured() };
+    }
+
+    if (!isFirebaseConfigured()) {
+      return { stillValid: true };
+    }
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return { stillValid: true };
+    }
+
+    const deviceId = getOrCreateDeviceId();
+    const { db, firestore } = await loadFirestoreClient();
+    const docRef = firestore.doc(db, "access_codes", savedCode);
+    const snap = await firestore.getDoc(docRef);
+
+    if (!snap.exists()) {
+      return { stillValid: false, reason: "Invalid or inactive access code." };
+    }
+
+    const data = snap.data() || {};
+    if (data.active !== true) {
+      return { stillValid: false, reason: "Invalid or inactive access code." };
+    }
+
+    const bound = typeof data.boundDeviceId === "string" ? data.boundDeviceId.trim() : "";
+    if (!bound || bound !== deviceId) {
+      return {
+        stillValid: false,
+        reason:
+          "This access code was reset or linked to another device. Please unlock again.",
+      };
+    }
+
+    return { stillValid: true };
+  } catch {
+    // Gracefully stay unlocked offline or on transient network hiccups
+    return { stillValid: true };
+  }
+}

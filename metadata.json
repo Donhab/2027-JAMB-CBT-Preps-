@@ -1,0 +1,6 @@
+{
+  "name": "PremierUTME CBT Simulator",
+  "description": "Mobile-first JAMB UTME Computer-Based Test simulator across 10 subjects with anti-duplication question bank and batch generator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
