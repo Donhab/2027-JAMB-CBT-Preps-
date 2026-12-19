@@ -29,6 +29,9 @@ export const DEVICE_ID_STORAGE_KEY = "jamb_cbt_device_id";
 export const UNLOCKED_STORAGE_KEY = "jamb_cbt_unlocked";
 export const UNLOCKED_CODE_STORAGE_KEY = "jamb_cbt_code";
 export const UNLOCKED_EXPIRES_STORAGE_KEY = "jamb_cbt_expires_at";
+export const FREE_TRIAL_EXPIRES_STORAGE_KEY = "jamb_cbt_free_trial_expires_at";
+export const FREE_TRIAL_USED_STORAGE_KEY = "jamb_cbt_free_trial_used";
+export const FREE_TRIAL_DURATION_MS = 24 * 60 * 60 * 1000;
 
 interface FirebaseAppModule {
   initializeApp: (config: typeof FIREBASE_CONFIG) => unknown;

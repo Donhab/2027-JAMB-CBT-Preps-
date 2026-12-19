@@ -6,6 +6,9 @@ import { CbtSimulator } from "./components/CbtSimulator";
 import { ExamResults } from "./components/ExamResults";
 import { HomeLauncher } from "./components/HomeLauncher";
 import {
+  FREE_TRIAL_DURATION_MS,
+  FREE_TRIAL_EXPIRES_STORAGE_KEY,
+  FREE_TRIAL_USED_STORAGE_KEY,
   UNLOCKED_CODE_STORAGE_KEY,
   UNLOCKED_EXPIRES_STORAGE_KEY,
   UNLOCKED_STORAGE_KEY,
@@ -58,17 +61,93 @@ function loadSavedSession(): ActiveExamSession | null {
   }
 }
 
-function getInitialAccessMode(): AppAccessMode {
+function parseStoredMs(key: string): number | null {
   try {
-    return localStorage.getItem(UNLOCKED_STORAGE_KEY) === "true" ? "full" : "gate";
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? n : null;
   } catch {
-    return "gate";
+    return null;
+  }
+}
+
+function getInitialAccessState(): {
+  mode: AppAccessMode;
+  trialExpiresAtMs: number | null;
+  freeTrialUsed: boolean;
+  notice: string | null;
+} {
+  try {
+    const now = Date.now();
+    const isCodeUnlocked = localStorage.getItem(UNLOCKED_STORAGE_KEY) === "true";
+    const codeExpiresMs = parseStoredMs(UNLOCKED_EXPIRES_STORAGE_KEY);
+    const freeExpiresMs = parseStoredMs(FREE_TRIAL_EXPIRES_STORAGE_KEY);
+    const freeUsedFlag = localStorage.getItem(FREE_TRIAL_USED_STORAGE_KEY) === "true";
+
+    if (isCodeUnlocked) {
+      if (codeExpiresMs && now >= codeExpiresMs) {
+        localStorage.removeItem(UNLOCKED_STORAGE_KEY);
+        localStorage.removeItem(UNLOCKED_CODE_STORAGE_KEY);
+        localStorage.removeItem(UNLOCKED_EXPIRES_STORAGE_KEY);
+        return {
+          mode: "gate",
+          trialExpiresAtMs: null,
+          freeTrialUsed: freeUsedFlag || Boolean(freeExpiresMs && now >= freeExpiresMs),
+          notice: "Your 24-hour trial has ended. Enter an activation code to continue.",
+        };
+      }
+      return {
+        mode: "full",
+        trialExpiresAtMs: codeExpiresMs,
+        freeTrialUsed: freeUsedFlag,
+        notice: null,
+      };
+    }
+
+    if (freeExpiresMs) {
+      if (now < freeExpiresMs) {
+        return {
+          mode: "full",
+          trialExpiresAtMs: freeExpiresMs,
+          freeTrialUsed: true,
+          notice: null,
+        };
+      }
+      localStorage.setItem(FREE_TRIAL_USED_STORAGE_KEY, "true");
+      return {
+        mode: "gate",
+        trialExpiresAtMs: null,
+        freeTrialUsed: true,
+        notice: "Your 24-hour free trial has ended. Enter an activation code to continue.",
+      };
+    }
+
+    return {
+      mode: "gate",
+      trialExpiresAtMs: null,
+      freeTrialUsed: freeUsedFlag,
+      notice: null,
+    };
+  } catch {
+    return {
+      mode: "gate",
+      trialExpiresAtMs: null,
+      freeTrialUsed: false,
+      notice: null,
+    };
   }
 }
 
 export default function App() {
-  const [accessMode, setAccessMode] = useState<AppAccessMode>(() => getInitialAccessMode());
-  const [gateNotice, setGateNotice] = useState<string | null>(null);
+  const [initialState] = useState(() => getInitialAccessState());
+  const [accessMode, setAccessMode] = useState<AppAccessMode>(initialState.mode);
+  const [trialExpiresAtMs, setTrialExpiresAtMs] = useState<number | null>(
+    initialState.trialExpiresAtMs
+  );
+  const [freeTrialUsed, setFreeTrialUsed] = useState<boolean>(initialState.freeTrialUsed);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [gateNotice, setGateNotice] = useState<string | null>(initialState.notice);
   const [booting, setBooting] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
 
@@ -120,7 +199,7 @@ export default function App() {
         if (cancelled) return;
         setSavedSession(loadSavedSession());
 
-        // Re-verify an already unlocked session against Firestore when online
+        // Re-verify an already unlocked code session against Firestore when online
         if (localStorage.getItem(UNLOCKED_STORAGE_KEY) === "true") {
           reverifyUnlockedSessionOnReload().then((check) => {
             if (cancelled) return;
@@ -132,10 +211,14 @@ export default function App() {
               } catch {
                 // ignore
               }
+              setTrialExpiresAtMs(null);
               setActiveSession(null);
               setCompletedResult(null);
-              setGateNotice(check.reason || "Please re-enter your access code.");
+              setGateNotice(check.reason || "Please re-enter your activation code.");
               setAccessMode("gate");
+            } else {
+              const syncedExpires = parseStoredMs(UNLOCKED_EXPIRES_STORAGE_KEY);
+              setTrialExpiresAtMs(syncedExpires);
             }
           });
         }
@@ -166,15 +249,66 @@ export default function App() {
   }, [activeSession]);
 
   const handleUnlockFull = useCallback(() => {
+    let codeExpiresMs: number | null = null;
     try {
       localStorage.setItem(UNLOCKED_STORAGE_KEY, "true");
+      localStorage.removeItem(FREE_TRIAL_EXPIRES_STORAGE_KEY);
+      codeExpiresMs = parseStoredMs(UNLOCKED_EXPIRES_STORAGE_KEY);
     } catch {
       // ignore storage edge cases
     }
+    setTrialExpiresAtMs(codeExpiresMs);
+    setNowMs(Date.now());
     setGateNotice(null);
     setCompletedResult(null);
     setActiveSession(null);
     setAccessMode("full");
+  }, []);
+
+  const handleStartTrial = useCallback(() => {
+    const now = Date.now();
+    try {
+      const existingExpires = parseStoredMs(FREE_TRIAL_EXPIRES_STORAGE_KEY);
+      const usedFlag = localStorage.getItem(FREE_TRIAL_USED_STORAGE_KEY) === "true";
+
+      if (existingExpires && now < existingExpires) {
+        setTrialExpiresAtMs(existingExpires);
+        setNowMs(now);
+        setFreeTrialUsed(true);
+        setGateNotice(null);
+        setCompletedResult(null);
+        setActiveSession(null);
+        setAccessMode("full");
+        return;
+      }
+
+      if (usedFlag || (existingExpires && now >= existingExpires)) {
+        setFreeTrialUsed(true);
+        setTrialExpiresAtMs(null);
+        setGateNotice(
+          "Your 24-hour free trial has ended on this device. Enter an activation code to continue."
+        );
+        return;
+      }
+
+      const expiresMs = now + FREE_TRIAL_DURATION_MS;
+      localStorage.setItem(FREE_TRIAL_EXPIRES_STORAGE_KEY, String(expiresMs));
+      localStorage.setItem(FREE_TRIAL_USED_STORAGE_KEY, "true");
+      setTrialExpiresAtMs(expiresMs);
+      setNowMs(now);
+      setFreeTrialUsed(true);
+      setGateNotice(null);
+      setCompletedResult(null);
+      setActiveSession(null);
+      setAccessMode("full");
+    } catch {
+      const expiresMs = now + FREE_TRIAL_DURATION_MS;
+      setTrialExpiresAtMs(expiresMs);
+      setNowMs(now);
+      setFreeTrialUsed(true);
+      setGateNotice(null);
+      setAccessMode("full");
+    }
   }, []);
 
   const handleSwitchMode = useCallback(() => {
@@ -186,7 +320,17 @@ export default function App() {
     } catch {
       // ignore storage edge cases
     }
-    setGateNotice(null);
+    const freeExpires = parseStoredMs(FREE_TRIAL_EXPIRES_STORAGE_KEY);
+    const now = Date.now();
+    if (freeExpires && now >= freeExpires) {
+      setFreeTrialUsed(true);
+      setTrialExpiresAtMs(null);
+      setGateNotice("Your 24-hour free trial has ended. Enter an activation code to continue.");
+    } else {
+      setTrialExpiresAtMs(freeExpires);
+      setGateNotice(null);
+    }
+    setNowMs(now);
     setSavedSession(null);
     setActiveSession(null);
     setCompletedResult(null);
@@ -194,34 +338,41 @@ export default function App() {
     setAccessMode("gate");
   }, []);
 
-  // Automatically lock out active 24-hour trial sessions when their timer ends (even offline)
+  // Live 1-second countdown and automatic lockout for active 24-hour trials (free or trial code)
   useEffect(() => {
-    if (accessMode !== "full") return;
+    if (!trialExpiresAtMs) return;
 
-    const checkExpiry = () => {
-      try {
-        const raw = localStorage.getItem(UNLOCKED_EXPIRES_STORAGE_KEY);
-        if (!raw) return;
-        const expiresMs = Number(raw);
-        if (Number.isFinite(expiresMs) && expiresMs > 0 && Date.now() > expiresMs) {
+    const tick = () => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= trialExpiresAtMs) {
+        try {
+          const isCodeTrial = localStorage.getItem(UNLOCKED_STORAGE_KEY) === "true";
           localStorage.removeItem(UNLOCKED_STORAGE_KEY);
           localStorage.removeItem(UNLOCKED_CODE_STORAGE_KEY);
           localStorage.removeItem(UNLOCKED_EXPIRES_STORAGE_KEY);
-          setActiveSession(null);
-          setCompletedResult(null);
-          setAdminOpen(false);
-          setGateNotice("Your 24-hour trial has ended. Enter a full access code to continue.");
-          setAccessMode("gate");
+          localStorage.removeItem(SAVED_SESSION_KEY);
+          if (!isCodeTrial || localStorage.getItem(FREE_TRIAL_EXPIRES_STORAGE_KEY)) {
+            localStorage.setItem(FREE_TRIAL_USED_STORAGE_KEY, "true");
+            setFreeTrialUsed(true);
+          }
+        } catch {
+          // ignore storage errors
         }
-      } catch {
-        // ignore storage errors
+        setTrialExpiresAtMs(null);
+        setSavedSession(null);
+        setActiveSession(null);
+        setCompletedResult(null);
+        setAdminOpen(false);
+        setGateNotice("Your 24-hour trial has ended. Enter an activation code to continue.");
+        setAccessMode("gate");
       }
     };
 
-    checkExpiry();
-    const timer = window.setInterval(checkExpiry, 60_000);
+    tick();
+    const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
-  }, [accessMode]);
+  }, [trialExpiresAtMs]);
 
   const handleStartDemo = useCallback(async () => {
     let demoSubject: SubjectName = "Use of English";
@@ -341,14 +492,24 @@ export default function App() {
     );
   }
 
+  const trialRemainingMs =
+    trialExpiresAtMs !== null ? Math.max(0, trialExpiresAtMs - nowMs) : null;
+  const isTrialActive = trialRemainingMs !== null && trialRemainingMs > 0;
+
   if (accessMode === "gate") {
     return (
       <>
         <AccessGate
           buyUrl={BUY_URL}
           initialNotice={gateNotice}
+          freeTrialUsed={freeTrialUsed}
+          freeTrialRemainingMs={
+            parseStoredMs(FREE_TRIAL_EXPIRES_STORAGE_KEY)
+              ? Math.max(0, (parseStoredMs(FREE_TRIAL_EXPIRES_STORAGE_KEY) ?? 0) - nowMs)
+              : null
+          }
           onUnlockFull={handleUnlockFull}
-          onStartDemo={handleStartDemo}
+          onStartTrial={handleStartTrial}
           onOpenCodeAdmin={() => setCodeAdminOpen(true)}
         />
         <AdminCodeGeneratorModal
@@ -405,6 +566,7 @@ export default function App() {
         readingText={readingText}
         savedSession={savedSession}
         isDemoMode={accessMode === "demo"}
+        trialRemainingMs={trialRemainingMs}
         buyUrl={BUY_URL}
         onResumeSavedSession={handleResumeSaved}
         onDiscardSavedSession={handleDiscardSaved}
@@ -414,11 +576,11 @@ export default function App() {
         onStartDemo={handleStartDemo}
         onSwitchMode={handleSwitchMode}
         onOpenAdmin={() => {
-          if (accessMode === "full") setAdminOpen(true);
+          if (accessMode === "full" && !isTrialActive) setAdminOpen(true);
         }}
       />
 
-      {accessMode === "full" && (
+      {accessMode === "full" && !isTrialActive && (
         <AdminDrawer
           open={adminOpen}
           onClose={() => setAdminOpen(false)}

@@ -23,7 +23,7 @@ import type {
   SubjectName,
   SubjectStats,
 } from "../types/exam";
-import { formatDuration } from "../utils/examEngine";
+import { formatDuration, formatTrialCountdown } from "../utils/examEngine";
 
 interface HomeLauncherProps {
   statsMatrix: SubjectStats[];
@@ -32,6 +32,7 @@ interface HomeLauncherProps {
   readingText: ReadingTextConfig;
   savedSession: ActiveExamSession | null;
   isDemoMode: boolean;
+  trialRemainingMs?: number | null;
   buyUrl: string;
   onResumeSavedSession: () => void;
   onDiscardSavedSession: () => void;
@@ -59,6 +60,7 @@ export const HomeLauncher: React.FC<HomeLauncherProps> = ({
   readingText,
   savedSession,
   isDemoMode,
+  trialRemainingMs = null,
   buyUrl,
   onResumeSavedSession,
   onDiscardSavedSession,
@@ -69,6 +71,7 @@ export const HomeLauncher: React.FC<HomeLauncherProps> = ({
   onSwitchMode,
   onOpenAdmin,
 }) => {
+  const isTrialActive = trialRemainingMs !== null && trialRemainingMs > 0;
   const [activeTab, setActiveTab] = useState<ActiveTab>("mock");
 
   // Full UTME Mock state
@@ -201,14 +204,14 @@ export const HomeLauncher: React.FC<HomeLauncherProps> = ({
               <span className="sm:hidden">Switch Mode</span>
             </button>
 
-            {isDemoMode ? (
+            {isDemoMode || isTrialActive ? (
               <button
                 type="button"
                 onClick={onSwitchMode}
                 className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 whitespace-nowrap shrink-0"
               >
                 <Lock className="h-3.5 w-3.5" />
-                <span>Unlock Full App</span>
+                <span>{isTrialActive ? "Enter Code" : "Unlock Full App"}</span>
               </button>
             ) : (
               <button
@@ -226,6 +229,43 @@ export const HomeLauncher: React.FC<HomeLauncherProps> = ({
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
+        {/* Active 24-Hour Trial Live Countdown Banner */}
+        {isTrialActive && trialRemainingMs !== null && (
+          <div className="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-sky-700/60 bg-sky-950/25 p-4 sm:flex-row sm:items-center sm:px-6">
+            <div>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-sky-300">
+                <Clock className="h-4 w-4" />
+                <span>24-Hour Trial Active</span>
+                <span className="rounded-md border border-sky-700/70 bg-[#0B1210] px-2 py-0.5 font-mono text-xs text-white tabular-nums">
+                  {formatTrialCountdown(trialRemainingMs)} remaining
+                </span>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-slate-200 sm:text-sm">
+                Full access to all 10 JAMB subjects, mocks, and drills is unlocked. When the countdown ends, the screen locks automatically and asks for an activation code.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <a
+                href={buyUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-emerald-700/70 bg-[#101E19] px-3.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-950"
+              >
+                <span>Buy Access Code</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+              <button
+                type="button"
+                onClick={onSwitchMode}
+                className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-500"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                <span>Enter Activation Code</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Demo Mode Notice Banner */}
         {isDemoMode && (
           <div className="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-amber-700/60 bg-amber-950/25 p-4 sm:flex-row sm:items-center sm:px-6">

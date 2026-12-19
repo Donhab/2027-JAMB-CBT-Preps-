@@ -1,20 +1,25 @@
-import React, { useState } from "react";
-import { AlertCircle, ArrowRight, ExternalLink, KeyRound, Play, ShieldCheck } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { AlertCircle, ArrowRight, Clock, ExternalLink, KeyRound, Lock, ShieldCheck } from "lucide-react";
 import { isFirebaseConfigured, verifyAndBindAccessCode } from "../config/firebaseAccess";
+import { formatTrialCountdown } from "../utils/examEngine";
 
 interface AccessGateProps {
   buyUrl: string;
   initialNotice?: string | null;
+  freeTrialUsed?: boolean;
+  freeTrialRemainingMs?: number | null;
   onUnlockFull: () => void;
-  onStartDemo: () => void;
+  onStartTrial: () => void;
   onOpenCodeAdmin?: () => void;
 }
 
 export const AccessGate: React.FC<AccessGateProps> = ({
   buyUrl,
   initialNotice = null,
+  freeTrialUsed = false,
+  freeTrialRemainingMs = null,
   onUnlockFull,
-  onStartDemo,
+  onStartTrial,
   onOpenCodeAdmin,
 }) => {
   const [code, setCode] = useState("");
@@ -23,6 +28,12 @@ export const AccessGate: React.FC<AccessGateProps> = ({
   const [devPreviewAvailable, setDevPreviewAvailable] = useState(
     () => import.meta.env.DEV && !isFirebaseConfigured()
   );
+
+  useEffect(() => {
+    if (initialNotice) {
+      setError(initialNotice);
+    }
+  }, [initialNotice]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,7 +78,7 @@ export const AccessGate: React.FC<AccessGateProps> = ({
             JAMB UTME CBT Simulator
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-slate-300">
-            Enter your buyer access code to bind this device and unlock all 10 subjects, 120-minute 400-scale mocks, and topic drills—or try a free 10-question English preview.
+            Enter your activation code to unlock full lifetime access across all 10 subjects, 120-minute 400-scale mocks, and topic drills—or start a 24-hour free trial.
           </p>
         </div>
 
@@ -141,14 +152,35 @@ export const AccessGate: React.FC<AccessGateProps> = ({
             <div className="h-px flex-1 bg-slate-800" />
           </div>
 
-          <button
-            type="button"
-            onClick={onStartDemo}
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-700/70 bg-[#14251F] px-5 text-sm font-semibold text-emerald-200 transition-colors hover:bg-emerald-900/50 hover:text-white"
-          >
-            <Play className="h-4 w-4 text-emerald-400" />
-            <span>Try Free 10-Question Demo</span>
-          </button>
+          {freeTrialRemainingMs !== null && freeTrialRemainingMs > 0 ? (
+            <button
+              type="button"
+              onClick={onStartTrial}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-700/70 bg-[#14251F] px-5 text-sm font-semibold text-emerald-200 transition-colors hover:bg-emerald-900/50 hover:text-white"
+            >
+              <Clock className="h-4 w-4 text-emerald-400" />
+              <span>
+                Resume 24-Hour Trial ({formatTrialCountdown(freeTrialRemainingMs)} left)
+              </span>
+            </button>
+          ) : freeTrialUsed ? (
+            <div className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-slate-800 bg-[#0D1613] px-4 text-center text-xs font-medium text-slate-400">
+              <Lock className="h-4 w-4 shrink-0 text-amber-400" />
+              <span>24-hour free trial ended — enter activation code above</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onStartTrial}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-700/70 bg-[#14251F] px-5 text-sm font-semibold text-emerald-200 transition-colors hover:bg-emerald-900/50 hover:text-white"
+            >
+              <Clock className="h-4 w-4 text-emerald-400" />
+              <span>Start 24-Hour Free Trial</span>
+            </button>
+          )}
+          <p className="mt-2 text-center text-[11px] leading-relaxed text-slate-500">
+            Locks automatically after 24 hours and asks for an activation code.
+          </p>
 
           <div className="mt-5 border-t border-slate-800/80 pt-4 text-center">
             <a

@@ -72,7 +72,7 @@ export const ExamResults: React.FC<ExamResultsProps> = ({
       ...breakdownLines,
       `Time used: ${formatDuration(attempt.durationUsedSeconds)}`,
       "",
-      "Try the free 10-question demo and see if you can beat my score:",
+      "Try the 24-hour free trial and see if you can beat my score:",
       appUrl,
     ].join("\n");
 
