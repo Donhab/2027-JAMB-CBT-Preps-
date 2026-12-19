@@ -4,6 +4,7 @@ import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
+import selarWebhookHandler, { getWebhookStatus } from "./api/selar-webhook.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -168,6 +169,20 @@ async function createApp() {
     }
 
     res.json({ ok: true, mode: "full" });
+  });
+
+  // Automated Selar sale webhook (mints single-device Firestore code & emails buyer)
+  app.post("/api/selar-webhook", (req, res) => {
+    void selarWebhookHandler(req, res);
+  });
+
+  // Admin-only webhook readiness check (returns booleans only, never secrets)
+  app.get("/api/selar-webhook/status", (req, res) => {
+    if (!isAuthorizedAdmin(req)) {
+      res.status(401).json({ error: "Admin access is locked." });
+      return;
+    }
+    res.json(getWebhookStatus());
   });
 
   // Admin lock status & controls

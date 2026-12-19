@@ -16,6 +16,12 @@ export const FIREBASE_CONFIG = {
   measurementId: "G-Z99YV7JJNR",
 };
 
+// ============================================================================
+// ADMIN CODE GENERATOR PIN (Change this PIN to your own private number!)
+// Open the generator anytime via the subtle "Admin" link or add ?admin=true
+// ============================================================================
+export const ADMIN_PIN = "2012";
+
 const FIREBASE_APP_CDN = "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
 const FIREBASE_FIRESTORE_CDN = "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
@@ -29,8 +35,21 @@ interface FirebaseAppModule {
 }
 
 interface FirestoreDocSnapshot {
+  id?: string;
   exists: () => boolean;
   data: () => Record<string, unknown> | undefined;
+}
+
+interface FirestoreQuerySnapshot {
+  docs: Array<{
+    id: string;
+    data: () => Record<string, unknown>;
+  }>;
+}
+
+interface FirestoreWriteBatch {
+  set: (docRef: unknown, data: Record<string, unknown>) => void;
+  commit: () => Promise<void>;
 }
 
 interface FirestoreTransaction {
@@ -40,8 +59,13 @@ interface FirestoreTransaction {
 
 interface FirebaseFirestoreModule {
   getFirestore: (app: unknown) => unknown;
+  collection: (db: unknown, collectionName: string) => unknown;
   doc: (db: unknown, collectionName: string, docId: string) => unknown;
   getDoc: (docRef: unknown) => Promise<FirestoreDocSnapshot>;
+  getDocs: (collectionRef: unknown) => Promise<FirestoreQuerySnapshot>;
+  setDoc: (docRef: unknown, data: Record<string, unknown>) => Promise<void>;
+  updateDoc: (docRef: unknown, data: Record<string, unknown>) => Promise<void>;
+  writeBatch: (db: unknown) => FirestoreWriteBatch;
   runTransaction: <T>(
     db: unknown,
     updateFunction: (transaction: FirestoreTransaction) => Promise<T>
@@ -267,3 +291,181 @@ export async function reverifyUnlockedSessionOnReload(): Promise<ReloadCheckResu
     return { stillValid: true };
   }
 }
+
+// ============================================================================
+// ADMIN CODE GENERATOR HELPERS (Client-side Firestore `access_codes` tools)
+// ============================================================================
+
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // Excludes ambiguous 0/O/1/I
+
+export interface AccessCodeRecord {
+  code: string;
+  buyerName: string;
+  active: boolean;
+  boundDeviceId: string | null;
+  createdAtMs: number;
+}
+
+export function generateRandomUtmeCode(): string {
+  const bytes = new Uint8Array(4);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 4; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let suffix = "";
+  for (let i = 0; i < 4; i++) {
+    suffix += CODE_CHARS[bytes[i] % CODE_CHARS.length];
+  }
+  return `UTME27-${suffix}`;
+}
+
+function parseTimestampMs(raw: unknown): number {
+  if (!raw) return 0;
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "string") {
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (typeof raw === "object") {
+    const obj = raw as { toMillis?: () => number; seconds?: number };
+    if (typeof obj.toMillis === "function") {
+      try {
+        return obj.toMillis();
+      } catch {
+        return 0;
+      }
+    }
+    if (typeof obj.seconds === "number") {
+      return obj.seconds * 1000;
+    }
+  }
+  return 0;
+}
+
+export function formatFirestoreAdminError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : "";
+  if (msg.includes("permission-denied") || msg.includes("Missing or insufficient permissions")) {
+    return "Firestore blocked this action. Update your Firestore Security Rules to allow list, create, and update on access_codes (see setup note).";
+  }
+  if (msg.includes("FIREBASE_NOT_CONFIGURED")) {
+    return "Firebase is not configured yet in src/config/firebaseAccess.ts.";
+  }
+  return "Could not connect to Firestore. Check your internet connection and try again.";
+}
+
+export async function createSingleAccessCode(buyerName = ""): Promise<AccessCodeRecord> {
+  const { db, firestore } = await loadFirestoreClient();
+  const cleanName = buyerName.trim().slice(0, 120);
+
+  let code = "";
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const candidate = generateRandomUtmeCode();
+    const docRef = firestore.doc(db, "access_codes", candidate);
+    const existing = await firestore.getDoc(docRef);
+    if (!existing.exists()) {
+      code = candidate;
+      break;
+    }
+  }
+
+  if (!code) {
+    throw new Error("Could not generate a unique code. Please try again.");
+  }
+
+  const docRef = firestore.doc(db, "access_codes", code);
+  await firestore.setDoc(docRef, {
+    active: true,
+    boundDeviceId: null,
+    activatedAt: null,
+    buyerName: cleanName,
+    createdAt: firestore.serverTimestamp(),
+  });
+
+  return {
+    code,
+    buyerName: cleanName,
+    active: true,
+    boundDeviceId: null,
+    createdAtMs: Date.now(),
+  };
+}
+
+export async function createBatchAccessCodes(
+  count = 10,
+  buyerLabel = ""
+): Promise<AccessCodeRecord[]> {
+  const { db, firestore } = await loadFirestoreClient();
+  const safeCount = Math.min(25, Math.max(1, Math.round(count)));
+  const cleanPrefix = buyerLabel.trim().slice(0, 80);
+
+  const uniqueCodes = new Set<string>();
+  while (uniqueCodes.size < safeCount) {
+    uniqueCodes.add(generateRandomUtmeCode());
+  }
+
+  const batch = firestore.writeBatch(db);
+  const nowMs = Date.now();
+  const records: AccessCodeRecord[] = [];
+  let idx = 1;
+
+  for (const code of uniqueCodes) {
+    const note = cleanPrefix ? `${cleanPrefix} #${idx}` : "";
+    const docRef = firestore.doc(db, "access_codes", code);
+    batch.set(docRef, {
+      active: true,
+      boundDeviceId: null,
+      activatedAt: null,
+      buyerName: note,
+      createdAt: firestore.serverTimestamp(),
+    });
+    records.push({
+      code,
+      buyerName: note,
+      active: true,
+      boundDeviceId: null,
+      createdAtMs: nowMs - idx,
+    });
+    idx += 1;
+  }
+
+  await batch.commit();
+  return records;
+}
+
+export async function listRecentAccessCodes(maxItems = 50): Promise<AccessCodeRecord[]> {
+  const { db, firestore } = await loadFirestoreClient();
+  const colRef = firestore.collection(db, "access_codes");
+  const snap = await firestore.getDocs(colRef);
+
+  const rows: AccessCodeRecord[] = snap.docs.map((d) => {
+    const data = d.data() || {};
+    const rawBound = typeof data.boundDeviceId === "string" ? data.boundDeviceId.trim() : "";
+    return {
+      code: d.id,
+      buyerName: typeof data.buyerName === "string" ? data.buyerName : "",
+      active: data.active === true,
+      boundDeviceId: rawBound ? rawBound : null,
+      createdAtMs: parseTimestampMs(data.createdAt || data.activatedAt),
+    };
+  });
+
+  rows.sort((a, b) => {
+    if (b.createdAtMs !== a.createdAtMs) return b.createdAtMs - a.createdAtMs;
+    return a.code.localeCompare(b.code);
+  });
+
+  return rows.slice(0, maxItems);
+}
+
+export async function resetAccessCodeDevice(code: string): Promise<void> {
+  const cleaned = code.trim().toUpperCase();
+  if (!cleaned) return;
+  const { db, firestore } = await loadFirestoreClient();
+  const docRef = firestore.doc(db, "access_codes", cleaned);
+  await firestore.updateDoc(docRef, {
+    boundDeviceId: null,
+    activatedAt: null,
+  });
+}
+

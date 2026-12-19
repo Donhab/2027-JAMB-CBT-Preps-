@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { AccessGate } from "./components/AccessGate";
+import { AdminCodeGeneratorModal } from "./components/AdminCodeGeneratorModal";
 import { AdminDrawer } from "./components/AdminDrawer";
 import { CbtSimulator } from "./components/CbtSimulator";
 import { ExamResults } from "./components/ExamResults";
@@ -83,6 +84,13 @@ export default function App() {
   } | null>(null);
 
   const [adminOpen, setAdminOpen] = useState(false);
+  const [codeAdminOpen, setCodeAdminOpen] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get("admin") === "true";
+    } catch {
+      return false;
+    }
+  });
 
   const refreshBankState = useCallback(async () => {
     const [matrix, attemptList, weakData, rtConfig] = await Promise.all([
@@ -303,12 +311,19 @@ export default function App() {
 
   if (accessMode === "gate") {
     return (
-      <AccessGate
-        buyUrl={BUY_URL}
-        initialNotice={gateNotice}
-        onUnlockFull={handleUnlockFull}
-        onStartDemo={handleStartDemo}
-      />
+      <>
+        <AccessGate
+          buyUrl={BUY_URL}
+          initialNotice={gateNotice}
+          onUnlockFull={handleUnlockFull}
+          onStartDemo={handleStartDemo}
+          onOpenCodeAdmin={() => setCodeAdminOpen(true)}
+        />
+        <AdminCodeGeneratorModal
+          open={codeAdminOpen}
+          onClose={() => setCodeAdminOpen(false)}
+        />
+      </>
     );
   }
 
@@ -381,6 +396,11 @@ export default function App() {
           onReadingTextUpdated={(cfg) => setReadingText(cfg)}
         />
       )}
+
+      <AdminCodeGeneratorModal
+        open={codeAdminOpen}
+        onClose={() => setCodeAdminOpen(false)}
+      />
     </>
   );
 }

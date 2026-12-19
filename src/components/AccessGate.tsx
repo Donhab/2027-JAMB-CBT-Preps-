@@ -7,6 +7,7 @@ interface AccessGateProps {
   initialNotice?: string | null;
   onUnlockFull: () => void;
   onStartDemo: () => void;
+  onOpenCodeAdmin?: () => void;
 }
 
 export const AccessGate: React.FC<AccessGateProps> = ({
@@ -14,6 +15,7 @@ export const AccessGate: React.FC<AccessGateProps> = ({
   initialNotice = null,
   onUnlockFull,
   onStartDemo,
+  onOpenCodeAdmin,
 }) => {
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
@@ -160,6 +162,18 @@ export const AccessGate: React.FC<AccessGateProps> = ({
             </a>
           </div>
         </div>
+
+        {onOpenCodeAdmin && (
+          <div className="mt-5 text-center">
+            <button
+              type="button"
+              onClick={onOpenCodeAdmin}
+              className="text-[11px] font-medium text-slate-600 transition-colors hover:text-emerald-400"
+            >
+              Admin
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
