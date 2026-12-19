@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ExternalLink,
   Lock,
+  MessageCircle,
   MinusCircle,
   RotateCcw,
   XCircle,
@@ -47,6 +48,36 @@ export const ExamResults: React.FC<ExamResultsProps> = ({
 
   const missedCount = attempt.missedQuestionIds.length;
   const isDemoAttempt = isDemoMode || attempt.mode === "demo";
+
+  const whatsappShareUrl = useMemo(() => {
+    const appUrl =
+      typeof window !== "undefined" && window.location.origin.startsWith("http")
+        ? window.location.origin
+        : "https://2027-jamb-cbt-preps-j7r2.vercel.app";
+
+    const headline =
+      attempt.utmeScore400 !== null
+        ? `I just scored ${attempt.utmeScore400}/400 (${attempt.totalCorrect}/${attempt.totalQuestions}) on the 2027 JAMB UTME CBT Simulator!`
+        : `I just scored ${attempt.totalCorrect}/${attempt.totalQuestions} (${attempt.percentage}%) on the 2027 JAMB UTME CBT Simulator (${attempt.title})!`;
+
+    const breakdownLines =
+      attempt.subjectBreakdowns.length > 1
+        ? attempt.subjectBreakdowns.map(
+            (row) => `• ${row.subject}: ${row.scaled100}/100 (${row.correct}/${row.total})`
+          )
+        : [];
+
+    const message = [
+      headline,
+      ...breakdownLines,
+      `Time used: ${formatDuration(attempt.durationUsedSeconds)}`,
+      "",
+      "Try the free 10-question demo and see if you can beat my score:",
+      appUrl,
+    ].join("\n");
+
+    return `https://wa.me/?text=${encodeURIComponent(message)}`;
+  }, [attempt]);
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
@@ -201,6 +232,22 @@ export const ExamResults: React.FC<ExamResultsProps> = ({
               ))}
             </tbody>
           </table>
+        </div>
+
+        {/* Share on WhatsApp CTA */}
+        <div className="mt-5 flex flex-col gap-3 border-t border-slate-800/80 pt-5 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-slate-400">
+            Challenge friends or post your result straight to your WhatsApp status.
+          </p>
+          <a
+            href={whatsappShareUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 text-sm font-semibold text-[#062111] transition-colors hover:bg-[#22c35e]"
+          >
+            <MessageCircle className="h-4 w-4" />
+            <span>Share my scores on WhatsApp</span>
+          </a>
         </div>
       </section>
 

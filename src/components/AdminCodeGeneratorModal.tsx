@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
   Check,
+  Clock,
   Copy,
   KeyRound,
   Layers,
@@ -15,6 +16,7 @@ import {
   ADMIN_PIN,
   createBatchAccessCodes,
   createSingleAccessCode,
+  createTrialAccessCode,
   formatFirestoreAdminError,
   listRecentAccessCodes,
   resetAccessCodeDevice,
@@ -31,9 +33,23 @@ function getAppBaseUrl(): string {
   return window.location.origin;
 }
 
-function formatWhatsAppMessage(code: string, buyerName: string): string {
+function formatWhatsAppMessage(
+  code: string,
+  buyerName: string,
+  trialHours?: number | null
+): string {
   const greeting = buyerName.trim() ? `Hi ${buyerName.trim()},` : "Hi,";
   const appUrl = getAppBaseUrl();
+  if (trialHours && trialHours > 0) {
+    return [
+      `${greeting} your ${trialHours}-hour full-access trial for PremierUTME JAMB CBT is ready!`,
+      "",
+      `Trial Code: ${code}`,
+      `App Link: ${appUrl}`,
+      "",
+      `Open the link, enter your Trial Code, and tap Unlock Full App. Your ${trialHours}-hour timer starts the moment you unlock (locks to your first device).`,
+    ].join("\n");
+  }
   return [
     `${greeting} your PremierUTME JAMB CBT Full Access is ready!`,
     "",
@@ -42,6 +58,27 @@ function formatWhatsAppMessage(code: string, buyerName: string): string {
     "",
     "Open the link, enter your Access Code, and tap Unlock Full App. (Note: this code locks to your first device.)",
   ].join("\n");
+}
+
+function getStatusBadge(row: AccessCodeRecord): { label: string; className: string } {
+  const now = Date.now();
+  if (!row.active) {
+    return { label: "Disabled", className: "font-medium text-red-300" };
+  }
+  if (row.expiresAtMs && now > row.expiresAtMs) {
+    return { label: "Expired", className: "font-semibold text-red-400" };
+  }
+  if (row.boundDeviceId) {
+    if (row.expiresAtMs) {
+      const hoursLeft = Math.max(1, Math.ceil((row.expiresAtMs - now) / 3_600_000));
+      return { label: `Trial (${hoursLeft}h left)`, className: "font-semibold text-sky-300" };
+    }
+    return { label: "Active", className: "font-semibold text-emerald-400" };
+  }
+  if (row.trialHours && row.trialHours > 0) {
+    return { label: `${row.trialHours}h Trial`, className: "font-medium text-sky-300" };
+  }
+  return { label: "Unused", className: "font-medium text-amber-300" };
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -81,6 +118,7 @@ export const AdminCodeGeneratorModal: React.FC<AdminCodeGeneratorModalProps> = (
   const [codes, setCodes] = useState<AccessCodeRecord[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [generatingSingle, setGeneratingSingle] = useState(false);
+  const [generatingTrial, setGeneratingTrial] = useState(false);
   const [generatingBatch, setGeneratingBatch] = useState(false);
   const [resettingCode, setResettingCode] = useState<string | null>(null);
 
@@ -141,6 +179,22 @@ export const AdminCodeGeneratorModal: React.FC<AdminCodeGeneratorModalProps> = (
       setError(formatFirestoreAdminError(err));
     } finally {
       setGeneratingSingle(false);
+    }
+  };
+
+  const handleGenerateTrial = async () => {
+    setGeneratingTrial(true);
+    setError(null);
+    setLastBatch(null);
+    try {
+      const created = await createTrialAccessCode(buyerName, 24);
+      setLastSingle(created);
+      setBuyerName("");
+      setCodes((prev) => [created, ...prev.filter((r) => r.code !== created.code)]);
+    } catch (err) {
+      setError(formatFirestoreAdminError(err));
+    } finally {
+      setGeneratingTrial(false);
     }
   };
 
@@ -305,35 +359,62 @@ export const AdminCodeGeneratorModal: React.FC<AdminCodeGeneratorModalProps> = (
                 className="min-h-[44px] w-full rounded-xl border border-slate-700 bg-[#0B1210] px-3.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
               />
 
-              <div className="mt-3.5 grid gap-2.5 sm:grid-cols-2">
+              <div className="mt-3.5 grid gap-2.5 sm:grid-cols-3">
                 <button
                   type="button"
                   onClick={handleGenerateSingle}
-                  disabled={generatingSingle || generatingBatch}
-                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
+                  disabled={generatingSingle || generatingTrial || generatingBatch}
+                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-3.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-60"
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-4 w-4 shrink-0" />
                   <span>{generatingSingle ? "Creating..." : "Generate 1 Code"}</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={handleGenerateBatch}
-                  disabled={generatingSingle || generatingBatch}
-                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-emerald-700/70 bg-[#14251F] px-4 text-sm font-semibold text-emerald-200 transition-colors hover:bg-emerald-900/50 disabled:opacity-60"
+                  onClick={handleGenerateTrial}
+                  disabled={generatingSingle || generatingTrial || generatingBatch}
+                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-sky-600/70 bg-sky-950/50 px-3.5 text-sm font-semibold text-sky-200 transition-colors hover:bg-sky-900/50 disabled:opacity-60"
                 >
-                  <Layers className="h-4 w-4" />
-                  <span>{generatingBatch ? "Creating 10..." : "Generate Batch (10 codes)"}</span>
+                  <Clock className="h-4 w-4 shrink-0" />
+                  <span>{generatingTrial ? "Creating..." : "24-Hour Trial"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleGenerateBatch}
+                  disabled={generatingSingle || generatingTrial || generatingBatch}
+                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-emerald-700/70 bg-[#14251F] px-3.5 text-sm font-semibold text-emerald-200 transition-colors hover:bg-emerald-900/50 disabled:opacity-60"
+                >
+                  <Layers className="h-4 w-4 shrink-0" />
+                  <span>{generatingBatch ? "Creating 10..." : "Batch (10 codes)"}</span>
                 </button>
               </div>
+              <p className="mt-2.5 text-[11px] text-slate-400">
+                24-hour trials start counting down the moment the student unlocks the app and auto-expire automatically—even offline.
+              </p>
             </div>
 
             {/* Single Code Result */}
             {lastSingle && (
-              <div className="rounded-2xl border border-emerald-600/60 bg-emerald-950/35 p-4">
+              <div
+                className={`rounded-2xl border p-4 ${
+                  lastSingle.trialHours
+                    ? "border-sky-600/60 bg-sky-950/35"
+                    : "border-emerald-600/60 bg-emerald-950/35"
+                }`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-medium text-emerald-300">New Code Created</p>
+                    <p
+                      className={`text-xs font-medium ${
+                        lastSingle.trialHours ? "text-sky-300" : "text-emerald-300"
+                      }`}
+                    >
+                      {lastSingle.trialHours
+                        ? `New ${lastSingle.trialHours}-Hour Trial Code Created`
+                        : "New Code Created"}
+                    </p>
                     <p className="mt-0.5 font-mono text-xl font-bold tracking-wider text-white">
                       {lastSingle.code}
                     </p>
@@ -346,7 +427,11 @@ export const AdminCodeGeneratorModal: React.FC<AdminCodeGeneratorModalProps> = (
                     type="button"
                     onClick={async () => {
                       const ok = await copyText(
-                        formatWhatsAppMessage(lastSingle.code, lastSingle.buyerName)
+                        formatWhatsAppMessage(
+                          lastSingle.code,
+                          lastSingle.buyerName,
+                          lastSingle.trialHours
+                        )
                       );
                       if (ok) flashCopied("single-wa");
                     }}
@@ -441,6 +526,7 @@ export const AdminCodeGeneratorModal: React.FC<AdminCodeGeneratorModalProps> = (
                     <tbody className="divide-y divide-slate-800/70">
                       {codes.map((row) => {
                         const isUsed = Boolean(row.boundDeviceId);
+                        const statusBadge = getStatusBadge(row);
                         return (
                           <tr key={row.code} className="hover:bg-emerald-950/20">
                             <td className="px-4 py-3 font-mono font-semibold text-white">
@@ -450,11 +536,7 @@ export const AdminCodeGeneratorModal: React.FC<AdminCodeGeneratorModalProps> = (
                               {row.buyerName || <span className="text-slate-500">—</span>}
                             </td>
                             <td className="px-4 py-3">
-                              {isUsed ? (
-                                <span className="font-semibold text-emerald-400">Active</span>
-                              ) : (
-                                <span className="font-medium text-amber-300">Unused</span>
-                              )}
+                              <span className={statusBadge.className}>{statusBadge.label}</span>
                             </td>
                             <td className="px-4 py-3 text-right">
                               <div className="inline-flex items-center gap-1.5">
@@ -462,7 +544,7 @@ export const AdminCodeGeneratorModal: React.FC<AdminCodeGeneratorModalProps> = (
                                   type="button"
                                   onClick={async () => {
                                     const ok = await copyText(
-                                      formatWhatsAppMessage(row.code, row.buyerName)
+                                      formatWhatsAppMessage(row.code, row.buyerName, row.trialHours)
                                     );
                                     if (ok) flashCopied(row.code);
                                   }}

@@ -170,7 +170,7 @@ export const AccessGate: React.FC<AccessGateProps> = ({
               onClick={onOpenCodeAdmin}
               className="text-[11px] font-medium text-slate-600 transition-colors hover:text-emerald-400"
             >
-              Admin
+              (c) 2027
             </button>
           </div>
         )}

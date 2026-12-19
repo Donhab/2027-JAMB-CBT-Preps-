@@ -7,6 +7,7 @@ import { ExamResults } from "./components/ExamResults";
 import { HomeLauncher } from "./components/HomeLauncher";
 import {
   UNLOCKED_CODE_STORAGE_KEY,
+  UNLOCKED_EXPIRES_STORAGE_KEY,
   UNLOCKED_STORAGE_KEY,
   getOrCreateDeviceId,
   reverifyUnlockedSessionOnReload,
@@ -127,6 +128,7 @@ export default function App() {
               try {
                 localStorage.removeItem(UNLOCKED_STORAGE_KEY);
                 localStorage.removeItem(UNLOCKED_CODE_STORAGE_KEY);
+                localStorage.removeItem(UNLOCKED_EXPIRES_STORAGE_KEY);
               } catch {
                 // ignore
               }
@@ -179,6 +181,7 @@ export default function App() {
     try {
       localStorage.removeItem(UNLOCKED_STORAGE_KEY);
       localStorage.removeItem(UNLOCKED_CODE_STORAGE_KEY);
+      localStorage.removeItem(UNLOCKED_EXPIRES_STORAGE_KEY);
       localStorage.removeItem(SAVED_SESSION_KEY);
     } catch {
       // ignore storage edge cases
@@ -190,6 +193,35 @@ export default function App() {
     setAdminOpen(false);
     setAccessMode("gate");
   }, []);
+
+  // Automatically lock out active 24-hour trial sessions when their timer ends (even offline)
+  useEffect(() => {
+    if (accessMode !== "full") return;
+
+    const checkExpiry = () => {
+      try {
+        const raw = localStorage.getItem(UNLOCKED_EXPIRES_STORAGE_KEY);
+        if (!raw) return;
+        const expiresMs = Number(raw);
+        if (Number.isFinite(expiresMs) && expiresMs > 0 && Date.now() > expiresMs) {
+          localStorage.removeItem(UNLOCKED_STORAGE_KEY);
+          localStorage.removeItem(UNLOCKED_CODE_STORAGE_KEY);
+          localStorage.removeItem(UNLOCKED_EXPIRES_STORAGE_KEY);
+          setActiveSession(null);
+          setCompletedResult(null);
+          setAdminOpen(false);
+          setGateNotice("Your 24-hour trial has ended. Enter a full access code to continue.");
+          setAccessMode("gate");
+        }
+      } catch {
+        // ignore storage errors
+      }
+    };
+
+    checkExpiry();
+    const timer = window.setInterval(checkExpiry, 60_000);
+    return () => window.clearInterval(timer);
+  }, [accessMode]);
 
   const handleStartDemo = useCallback(async () => {
     let demoSubject: SubjectName = "Use of English";

@@ -28,6 +28,7 @@ const FIREBASE_FIRESTORE_CDN = "https://www.gstatic.com/firebasejs/11.6.0/fireba
 export const DEVICE_ID_STORAGE_KEY = "jamb_cbt_device_id";
 export const UNLOCKED_STORAGE_KEY = "jamb_cbt_unlocked";
 export const UNLOCKED_CODE_STORAGE_KEY = "jamb_cbt_code";
+export const UNLOCKED_EXPIRES_STORAGE_KEY = "jamb_cbt_expires_at";
 
 interface FirebaseAppModule {
   initializeApp: (config: typeof FIREBASE_CONFIG) => unknown;
@@ -148,6 +149,7 @@ async function loadFirestoreClient() {
 export interface VerifyResult {
   ok: boolean;
   normalizedCode?: string;
+  expiresAtMs?: number | null;
   error?: string;
   notConfigured?: boolean;
 }
@@ -188,18 +190,39 @@ export async function verifyAndBindAccessCode(rawCode: string): Promise<VerifyRe
         return { ok: false, error: "Invalid or inactive access code." };
       }
 
+      const existingExpiresMs = parseTimestampMs(data.expiresAt) || null;
+      if (existingExpiresMs && Date.now() > existingExpiresMs) {
+        return {
+          ok: false,
+          error: "This 24-hour trial code has expired. Get a full access code to continue.",
+        };
+      }
+
+      const trialHoursRaw = Number(data.trialHours);
+      const trialHours =
+        Number.isFinite(trialHoursRaw) && trialHoursRaw > 0 ? trialHoursRaw : null;
+
       const bound = typeof data.boundDeviceId === "string" ? data.boundDeviceId.trim() : "";
 
       if (!bound) {
-        tx.update(docRef, {
+        const computedExpiresMs =
+          existingExpiresMs ??
+          (trialHours ? Date.now() + trialHours * 60 * 60 * 1000 : null);
+
+        const updatePayload: Record<string, unknown> = {
           boundDeviceId: deviceId,
           activatedAt: firestore.serverTimestamp(),
-        });
-        return { ok: true, normalizedCode };
+        };
+        if (!existingExpiresMs && computedExpiresMs) {
+          updatePayload.expiresAt = new Date(computedExpiresMs).toISOString();
+        }
+
+        tx.update(docRef, updatePayload);
+        return { ok: true, normalizedCode, expiresAtMs: computedExpiresMs };
       }
 
       if (bound === deviceId) {
-        return { ok: true, normalizedCode };
+        return { ok: true, normalizedCode, expiresAtMs: existingExpiresMs };
       }
 
       return {
@@ -212,6 +235,11 @@ export async function verifyAndBindAccessCode(rawCode: string): Promise<VerifyRe
       try {
         localStorage.setItem(UNLOCKED_STORAGE_KEY, "true");
         localStorage.setItem(UNLOCKED_CODE_STORAGE_KEY, outcome.normalizedCode);
+        if (outcome.expiresAtMs && outcome.expiresAtMs > 0) {
+          localStorage.setItem(UNLOCKED_EXPIRES_STORAGE_KEY, String(outcome.expiresAtMs));
+        } else {
+          localStorage.removeItem(UNLOCKED_EXPIRES_STORAGE_KEY);
+        }
       } catch {
         // ignore storage errors
       }
@@ -248,6 +276,18 @@ export async function reverifyUnlockedSessionOnReload(): Promise<ReloadCheckResu
     const isUnlocked = localStorage.getItem(UNLOCKED_STORAGE_KEY) === "true";
     if (!isUnlocked) return { stillValid: false };
 
+    // Check locally cached trial expiration first (works even offline)
+    const cachedExpiresRaw = localStorage.getItem(UNLOCKED_EXPIRES_STORAGE_KEY);
+    if (cachedExpiresRaw) {
+      const cachedExpiresMs = Number(cachedExpiresRaw);
+      if (Number.isFinite(cachedExpiresMs) && cachedExpiresMs > 0 && Date.now() > cachedExpiresMs) {
+        return {
+          stillValid: false,
+          reason: "Your 24-hour trial has ended. Enter a full access code to continue.",
+        };
+      }
+    }
+
     const savedCode = (localStorage.getItem(UNLOCKED_CODE_STORAGE_KEY) || "").trim().toUpperCase();
     if (!savedCode) {
       // Dev preview unlock without a code or legacy flag
@@ -274,6 +314,27 @@ export async function reverifyUnlockedSessionOnReload(): Promise<ReloadCheckResu
     const data = snap.data() || {};
     if (data.active !== true) {
       return { stillValid: false, reason: "Invalid or inactive access code." };
+    }
+
+    const expiresMs = parseTimestampMs(data.expiresAt) || null;
+    if (expiresMs) {
+      try {
+        localStorage.setItem(UNLOCKED_EXPIRES_STORAGE_KEY, String(expiresMs));
+      } catch {
+        // ignore
+      }
+      if (Date.now() > expiresMs) {
+        return {
+          stillValid: false,
+          reason: "Your 24-hour trial has ended. Enter a full access code to continue.",
+        };
+      }
+    } else {
+      try {
+        localStorage.removeItem(UNLOCKED_EXPIRES_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
     }
 
     const bound = typeof data.boundDeviceId === "string" ? data.boundDeviceId.trim() : "";
@@ -303,10 +364,12 @@ export interface AccessCodeRecord {
   buyerName: string;
   active: boolean;
   boundDeviceId: string | null;
+  trialHours: number | null;
+  expiresAtMs: number | null;
   createdAtMs: number;
 }
 
-export function generateRandomUtmeCode(): string {
+export function generateRandomUtmeCode(prefix = "UTME27"): string {
   const bytes = new Uint8Array(4);
   if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
     crypto.getRandomValues(bytes);
@@ -317,7 +380,7 @@ export function generateRandomUtmeCode(): string {
   for (let i = 0; i < 4; i++) {
     suffix += CODE_CHARS[bytes[i] % CODE_CHARS.length];
   }
-  return `UTME27-${suffix}`;
+  return `${prefix}-${suffix}`;
 }
 
 function parseTimestampMs(raw: unknown): number {
@@ -379,6 +442,8 @@ export async function createSingleAccessCode(buyerName = ""): Promise<AccessCode
     boundDeviceId: null,
     activatedAt: null,
     buyerName: cleanName,
+    trialHours: null,
+    expiresAt: null,
     createdAt: firestore.serverTimestamp(),
   });
 
@@ -387,6 +452,53 @@ export async function createSingleAccessCode(buyerName = ""): Promise<AccessCode
     buyerName: cleanName,
     active: true,
     boundDeviceId: null,
+    trialHours: null,
+    expiresAtMs: null,
+    createdAtMs: Date.now(),
+  };
+}
+
+export async function createTrialAccessCode(
+  buyerName = "",
+  hours = 24
+): Promise<AccessCodeRecord> {
+  const { db, firestore } = await loadFirestoreClient();
+  const cleanName = buyerName.trim().slice(0, 120);
+  const safeHours = Math.max(1, Math.min(168, Math.round(hours)));
+
+  let code = "";
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const candidate = generateRandomUtmeCode("TRIAL");
+    const docRef = firestore.doc(db, "access_codes", candidate);
+    const existing = await firestore.getDoc(docRef);
+    if (!existing.exists()) {
+      code = candidate;
+      break;
+    }
+  }
+
+  if (!code) {
+    throw new Error("Could not generate a unique trial code. Please try again.");
+  }
+
+  const docRef = firestore.doc(db, "access_codes", code);
+  await firestore.setDoc(docRef, {
+    active: true,
+    boundDeviceId: null,
+    activatedAt: null,
+    buyerName: cleanName,
+    trialHours: safeHours,
+    expiresAt: null,
+    createdAt: firestore.serverTimestamp(),
+  });
+
+  return {
+    code,
+    buyerName: cleanName,
+    active: true,
+    boundDeviceId: null,
+    trialHours: safeHours,
+    expiresAtMs: null,
     createdAtMs: Date.now(),
   };
 }
@@ -417,6 +529,8 @@ export async function createBatchAccessCodes(
       boundDeviceId: null,
       activatedAt: null,
       buyerName: note,
+      trialHours: null,
+      expiresAt: null,
       createdAt: firestore.serverTimestamp(),
     });
     records.push({
@@ -424,6 +538,8 @@ export async function createBatchAccessCodes(
       buyerName: note,
       active: true,
       boundDeviceId: null,
+      trialHours: null,
+      expiresAtMs: null,
       createdAtMs: nowMs - idx,
     });
     idx += 1;
@@ -441,11 +557,16 @@ export async function listRecentAccessCodes(maxItems = 50): Promise<AccessCodeRe
   const rows: AccessCodeRecord[] = snap.docs.map((d) => {
     const data = d.data() || {};
     const rawBound = typeof data.boundDeviceId === "string" ? data.boundDeviceId.trim() : "";
+    const trialRaw = Number(data.trialHours);
+    const trialHours = Number.isFinite(trialRaw) && trialRaw > 0 ? trialRaw : null;
+    const expiresAtMs = parseTimestampMs(data.expiresAt) || null;
     return {
       code: d.id,
       buyerName: typeof data.buyerName === "string" ? data.buyerName : "",
       active: data.active === true,
       boundDeviceId: rawBound ? rawBound : null,
+      trialHours,
+      expiresAtMs,
       createdAtMs: parseTimestampMs(data.createdAt || data.activatedAt),
     };
   });
