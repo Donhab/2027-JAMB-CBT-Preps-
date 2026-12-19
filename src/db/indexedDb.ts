@@ -75,7 +75,7 @@ function txDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
-const SEED_VERSION = 2;
+const SEED_VERSION = 3;
 
 export async function initializeBankIfEmpty(): Promise<{ seeded: boolean; total: number }> {
   const db = await openDb();
@@ -90,7 +90,7 @@ export async function initializeBankIfEmpty(): Promise<{ seeded: boolean; total:
   ]);
 
   const currentVersion = Number(seedVersionRec?.value ?? 0);
-  if (count > 0 && currentVersion >= SEED_VERSION && latestEngCheck && latestCrsCheck) {
+  if (count >= SEED_QUESTIONS.length && currentVersion >= SEED_VERSION && latestEngCheck && latestCrsCheck) {
     return { seeded: false, total: count };
   }
 

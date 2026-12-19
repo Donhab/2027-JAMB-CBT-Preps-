@@ -5,6 +5,7 @@ import { EXTRA_MATH_PHYSICS_QUESTIONS } from "./bank/mathPhysicsBank";
 import { EXTRA_BIO_CHEM_QUESTIONS } from "./bank/bioChemBank";
 import { EXTRA_HUMANITIES_QUESTIONS } from "./bank/humanitiesBank";
 import { EXTRA_ARTS_COMMERCE_QUESTIONS } from "./bank/artsCommerceBank";
+import { buildParametricThousandBanks } from "./bank/parametricBank";
 
 type RawSeedQuestion = Omit<Question, "fingerprint">;
 
@@ -1194,7 +1195,14 @@ const ALL_RAW_SEEDS: RawSeedQuestion[] = [
   ...EXTRA_ARTS_COMMERCE_QUESTIONS,
 ];
 
-export const SEED_QUESTIONS: Question[] = ALL_RAW_SEEDS.map((q) => ({
+const CORE_SEED_QUESTIONS: Question[] = ALL_RAW_SEEDS.map((q) => ({
   ...q,
   fingerprint: computeFingerprint(q.prompt),
 }));
+
+const PARAMETRIC_SEED_QUESTIONS: Question[] = buildParametricThousandBanks(ALL_RAW_SEEDS);
+
+export const SEED_QUESTIONS: Question[] = [
+  ...CORE_SEED_QUESTIONS,
+  ...PARAMETRIC_SEED_QUESTIONS,
+];

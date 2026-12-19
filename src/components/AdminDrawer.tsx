@@ -324,6 +324,135 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
     }
   };
 
+  const handleAutoFillSubjectToThousand = async () => {
+    setIsGenerating(true);
+    stopFlagRef.current = false;
+
+    const targetGoal = 1000;
+    const topics = subjectConfig.topics;
+    let totalAdded = 0;
+    let totalDupes = 0;
+    let totalInvalid = 0;
+    const samples: string[] = [];
+    let currentExisting = await getQuestionsBySubject(genSubject);
+    const maxRuns = Math.max(1, Math.ceil((targetGoal - currentExisting.length) / batchSize) + 2);
+
+    setGenProgress({
+      currentRun: 1,
+      totalRuns: maxRuns,
+      added: 0,
+      rejectedDuplicates: 0,
+      rejectedInvalid: 0,
+      samples: [],
+      error: null,
+      completedMessage: null,
+    });
+
+    try {
+      let run = 0;
+      while (currentExisting.length < targetGoal && run < maxRuns && !stopFlagRef.current) {
+        run++;
+        // Pick the syllabus topic currently furthest below its quota ratio
+        const topicCounts = new Map<string, number>();
+        for (const q of currentExisting) {
+          topicCounts.set(q.topic, (topicCounts.get(q.topic) ?? 0) + 1);
+        }
+        const topicObj = [...topics].sort((a, b) => {
+          const ratioA = (topicCounts.get(a.name) ?? 0) / Math.max(1, a.quota);
+          const ratioB = (topicCounts.get(b.name) ?? 0) / Math.max(1, b.quota);
+          return ratioA - ratioB;
+        })[0];
+
+        setGenProgress((prev) =>
+          prev ? { ...prev, currentRun: run, totalRuns: maxRuns, completedMessage: null } : prev
+        );
+
+        const avoidPrompts = currentExisting
+          .filter((q) => q.topic === topicObj.name)
+          .slice(-30)
+          .map((q) => q.prompt);
+
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
+
+        const neededNow = Math.min(batchSize, Math.max(10, targetGoal - currentExisting.length));
+        const res = await fetch("/api/generate-questions", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            subject: genSubject,
+            topic: topicObj.name,
+            subtopics: topicObj.subtopics,
+            requiresPassage: Boolean(topicObj.requiresPassage),
+            count: neededNow,
+            difficultyMix,
+            readingTextTitle: readingText.title,
+            readingTextAuthor: readingText.author,
+            readingTextSynopsis: readingText.synopsis,
+            avoidPrompts,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          if (res.status === 401) {
+            setAuthorized(false);
+            setAdminToken(null);
+          }
+          throw new Error(data.error || `Server responded with ${res.status}`);
+        }
+
+        const candidates = Array.isArray(data.questions) ? data.questions : [];
+        const ingestRes = await ingestQuestionsForSubject(genSubject, candidates, {
+          enforceTopicQuota: false,
+        });
+
+        totalAdded += ingestRes.added;
+        totalDupes += ingestRes.rejectedDuplicates;
+        totalInvalid += ingestRes.rejectedInvalid;
+        for (const s of ingestRes.rejectionSamples) {
+          if (samples.length < 5) samples.push(s);
+        }
+
+        currentExisting = await getQuestionsBySubject(genSubject);
+        await onBankUpdated();
+
+        const reached = currentExisting.length >= targetGoal;
+        setGenProgress({
+          currentRun: run,
+          totalRuns: maxRuns,
+          added: totalAdded,
+          rejectedDuplicates: totalDupes,
+          rejectedInvalid: totalInvalid,
+          samples: [...samples],
+          error: null,
+          completedMessage:
+            reached || stopFlagRef.current
+              ? `${genSubject} now has ${currentExisting.length.toLocaleString()} unique questions (+${totalAdded} added).`
+              : null,
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Auto-fill generation failed.";
+      setGenProgress((prev) =>
+        prev
+          ? { ...prev, error: msg }
+          : {
+              currentRun: 1,
+              totalRuns: maxRuns,
+              added: totalAdded,
+              rejectedDuplicates: totalDupes,
+              rejectedInvalid: totalInvalid,
+              samples,
+              error: msg,
+              completedMessage: null,
+            }
+      );
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   const downloadJson = (filename: string, payload: unknown) => {
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -699,14 +828,29 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
                       </div>
 
                       {!isGenerating ? (
-                        <button
-                          type="button"
-                          onClick={handleRunBatchGenerator}
-                          className="flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 whitespace-nowrap shrink-0"
-                        >
-                          <Play className="h-4 w-4" />
-                          <span>Generate Batch</span>
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={handleAutoFillSubjectToThousand}
+                            disabled={(statsMap.get(genSubject)?.count ?? 0) >= 1000}
+                            className="flex min-h-[44px] items-center gap-2 rounded-xl border border-emerald-600/70 bg-[#14251F] px-4 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-900/50 hover:text-white disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
+                          >
+                            <Play className="h-3.5 w-3.5" />
+                            <span>
+                              {(statsMap.get(genSubject)?.count ?? 0) >= 1000
+                                ? `${genSubject} Ready (1,000)`
+                                : "Auto-Fill to 1,000"}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleRunBatchGenerator}
+                            className="flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 whitespace-nowrap shrink-0"
+                          >
+                            <Play className="h-4 w-4" />
+                            <span>Generate Batch</span>
+                          </button>
+                        </div>
                       ) : (
                         <button
                           type="button"

@@ -17,18 +17,92 @@ export function shuffleArray<T>(items: T[]): T[] {
   return arr;
 }
 
+const SEEN_IDS_STORAGE_KEY = "premier_utme_seen_ids_v1";
+const OPTION_KEYS: OptionKey[] = ["A", "B", "C", "D"];
+
+function loadSeenIdSet(): Set<string> {
+  try {
+    const raw = localStorage.getItem(SEEN_IDS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr.filter((v): v is string => typeof v === "string")) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSeenIdSet(ids: Set<string>): void {
+  try {
+    // Keep storage compact even across 10,000+ questions
+    const list = Array.from(ids);
+    const trimmed = list.length > 15000 ? list.slice(list.length - 15000) : list;
+    localStorage.setItem(SEEN_IDS_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // ignore storage quota edge cases
+  }
+}
+
+function prioritizeUnseen(pool: Question[], seen: Set<string>): Question[] {
+  const unseen = shuffleArray(pool.filter((q) => !seen.has(q.id)));
+  if (unseen.length >= pool.length) return unseen;
+  const alreadySeen = shuffleArray(pool.filter((q) => seen.has(q.id)));
+  return [...unseen, ...alreadySeen];
+}
+
+const META_OPTION_PATTERN = /\b(all of the above|none of the above|both [a-d]|above statements|options? [a-d] and [a-d]|only [a-d] and [a-d]|neither [a-d])\b/i;
+
 /**
- * Samples up to `targetCount` questions for a subject, balanced proportionally across topics
- * while keeping passage-linked questions grouped together cleanly.
+ * Randomly shuffles A/B/C/D option order while keeping the exact answer letter
+ * synchronized. Skips questions containing meta-references like "both A and B".
+ */
+export function shuffleQuestionOptions(q: Question): Question {
+  const vals = OPTION_KEYS.map((k) => q.options[k]);
+  if (vals.some((text) => META_OPTION_PATTERN.test(text))) {
+    return q;
+  }
+
+  const pairs = OPTION_KEYS.map((k) => ({ key: k, text: q.options[k] }));
+  const shuffled = shuffleArray(pairs);
+  const nextOptions = {} as Record<OptionKey, string>;
+  let nextAnswer: OptionKey = q.answer;
+
+  shuffled.forEach((entry, idx) => {
+    const newKey = OPTION_KEYS[idx];
+    nextOptions[newKey] = entry.text;
+    if (entry.key === q.answer) {
+      nextAnswer = newKey;
+    }
+  });
+
+  return {
+    ...q,
+    options: nextOptions,
+    answer: nextAnswer,
+  };
+}
+
+/**
+ * Samples up to `targetCount` questions for a subject, prioritizing UNSEEN questions,
+ * balanced proportionally across topics, and shuffled on every practice session.
  */
 export function sampleSubjectQuestions(
   allSubjectQuestions: Question[],
   subject: SubjectName,
-  targetCount: number
+  targetCount: number,
+  seenIds?: Set<string>
 ): Question[] {
+  const seen = seenIds ?? loadSeenIdSet();
+
   if (allSubjectQuestions.length <= targetCount) {
-    return shuffleArray(allSubjectQuestions);
+    return prioritizeUnseen(allSubjectQuestions, seen).map(shuffleQuestionOptions);
   }
+
+  // Reset seen cycle for this subject only if fewer than targetCount unseen remain
+  const unseenInSubject = allSubjectQuestions.filter((q) => !seen.has(q.id));
+  const activeSeen =
+    unseenInSubject.length < targetCount
+      ? new Set(Array.from(seen).filter((id) => !allSubjectQuestions.some((q) => q.id === id)))
+      : seen;
 
   const config = getSubjectConfig(subject);
   const byTopic = new Map<string, Question[]>();
@@ -43,7 +117,7 @@ export function sampleSubjectQuestions(
 
   // For Use of English Full UTME Mock, guarantee prescribed reading text questions (10–12 Qs)
   if (subject === "Use of English" && targetCount >= 60) {
-    const readingPool = shuffleArray(byTopic.get("UTME Reading Text") ?? []);
+    const readingPool = prioritizeUnseen(byTopic.get("UTME Reading Text") ?? [], activeSeen);
     const readingTarget = Math.min(readingPool.length, 12);
     for (const q of readingPool.slice(0, readingTarget)) {
       if (selected.length < targetCount && !usedIds.has(q.id)) {
@@ -53,10 +127,10 @@ export function sampleSubjectQuestions(
     }
   }
 
-  // Proportional pick per topic based on IBASS syllabus quota
+  // Proportional pick per topic based on IBASS syllabus quota (unseen first)
   for (const topicCfg of config.topics) {
     if (subject === "Use of English" && topicCfg.name === "UTME Reading Text") continue;
-    const pool = shuffleArray(byTopic.get(topicCfg.name) ?? []);
+    const pool = prioritizeUnseen(byTopic.get(topicCfg.name) ?? [], activeSeen);
     const quotaShare = Math.max(1, Math.round((topicCfg.quota / config.totalQuota) * targetCount));
     for (const q of pool.slice(0, quotaShare)) {
       if (selected.length < targetCount && !usedIds.has(q.id)) {
@@ -66,9 +140,12 @@ export function sampleSubjectQuestions(
     }
   }
 
-  // Top up remaining slots if any topic had fewer items than its share
+  // Top up remaining slots if any topic had fewer items than its share (unseen first)
   if (selected.length < targetCount) {
-    const remainder = shuffleArray(allSubjectQuestions.filter((q) => !usedIds.has(q.id)));
+    const remainder = prioritizeUnseen(
+      allSubjectQuestions.filter((q) => !usedIds.has(q.id)),
+      activeSeen
+    );
     for (const q of remainder) {
       if (selected.length >= targetCount) break;
       selected.push(q);
@@ -76,7 +153,16 @@ export function sampleSubjectQuestions(
     }
   }
 
-  return selected;
+  // Update seen IDs (resetting this subject's previous IDs if we cycled around)
+  const nextSeen = new Set(activeSeen);
+  for (const q of selected) {
+    nextSeen.add(q.id);
+  }
+  if (!seenIds) {
+    saveSeenIdSet(nextSeen);
+  }
+
+  return shuffleArray(selected).map(shuffleQuestionOptions);
 }
 
 export function buildFullUtmeMockSession(
@@ -86,13 +172,17 @@ export function buildFullUtmeMockSession(
 ): ActiveExamSession {
   const subjects: SubjectName[] = ["Use of English", ...electives];
   const combined: Question[] = [];
+  const seen = loadSeenIdSet();
 
   for (const subj of subjects) {
     const pool = questionsBySubject.get(subj) ?? [];
     const target = subj === "Use of English" ? 60 : 40;
-    const sampled = sampleSubjectQuestions(pool, subj, target);
+    const sampled = sampleSubjectQuestions(pool, subj, target, seen);
+    for (const q of sampled) seen.add(q.id);
     combined.push(...sampled);
   }
+
+  saveSeenIdSet(seen);
 
   const durationSeconds = Math.max(60, durationMinutes * 60);
 
@@ -121,7 +211,10 @@ export function buildTopicDrillSession(
   instantExplanation: boolean
 ): ActiveExamSession {
   const filtered = topic === "All Topics" ? pool : pool.filter((q) => q.topic === topic);
-  const picked = shuffleArray(filtered).slice(0, count);
+  const seen = loadSeenIdSet();
+  const picked = prioritizeUnseen(filtered, seen).slice(0, count).map(shuffleQuestionOptions);
+  for (const q of picked) seen.add(q.id);
+  saveSeenIdSet(seen);
   const durationSeconds = Math.max(5 * 60, picked.length * 60);
 
   return {
@@ -149,7 +242,7 @@ export function buildWeakSpotSession(
     subjectFilter === "All Subjects"
       ? weakQuestions
       : weakQuestions.filter((q) => q.subject === subjectFilter);
-  const picked = shuffleArray(filtered).slice(0, 50);
+  const picked = shuffleArray(filtered).slice(0, 50).map(shuffleQuestionOptions);
   const subjects = Array.from(new Set(picked.map((q) => q.subject)));
   const durationSeconds = Math.max(5 * 60, picked.length * 60);
 
