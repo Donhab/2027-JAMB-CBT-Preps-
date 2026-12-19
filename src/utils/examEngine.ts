@@ -41,8 +41,21 @@ export function sampleSubjectQuestions(
   const selected: Question[] = [];
   const usedIds = new Set<string>();
 
+  // For Use of English Full UTME Mock, guarantee prescribed reading text questions (10–12 Qs)
+  if (subject === "Use of English" && targetCount >= 60) {
+    const readingPool = shuffleArray(byTopic.get("UTME Reading Text") ?? []);
+    const readingTarget = Math.min(readingPool.length, 12);
+    for (const q of readingPool.slice(0, readingTarget)) {
+      if (selected.length < targetCount && !usedIds.has(q.id)) {
+        selected.push(q);
+        usedIds.add(q.id);
+      }
+    }
+  }
+
   // Proportional pick per topic based on IBASS syllabus quota
   for (const topicCfg of config.topics) {
+    if (subject === "Use of English" && topicCfg.name === "UTME Reading Text") continue;
     const pool = shuffleArray(byTopic.get(topicCfg.name) ?? []);
     const quotaShare = Math.max(1, Math.round((topicCfg.quota / config.totalQuota) * targetCount));
     for (const q of pool.slice(0, quotaShare)) {

@@ -75,14 +75,22 @@ function txDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
+const SEED_VERSION = 2;
+
 export async function initializeBankIfEmpty(): Promise<{ seeded: boolean; total: number }> {
   const db = await openDb();
-  const countTx = db.transaction(STORES.QUESTIONS, "readonly");
+  const countTx = db.transaction([STORES.QUESTIONS, STORES.META], "readonly");
   const qReadStore = countTx.objectStore(STORES.QUESTIONS);
-  const count = await requestToPromise(qReadStore.count());
-  const latestSeedCheck = await requestToPromise(qReadStore.get("ENG-TXT-0002"));
+  const mReadStore = countTx.objectStore(STORES.META);
+  const [count, latestEngCheck, latestCrsCheck, seedVersionRec] = await Promise.all([
+    requestToPromise(qReadStore.count()),
+    requestToPromise(qReadStore.get("ENG-TXT-0012")),
+    requestToPromise(qReadStore.get("CRS-SOV-0007")),
+    requestToPromise(mReadStore.get("seedVersion")),
+  ]);
 
-  if (count > 0 && latestSeedCheck) {
+  const currentVersion = Number(seedVersionRec?.value ?? 0);
+  if (count > 0 && currentVersion >= SEED_VERSION && latestEngCheck && latestCrsCheck) {
     return { seeded: false, total: count };
   }
 
@@ -93,6 +101,8 @@ export async function initializeBankIfEmpty(): Promise<{ seeded: boolean; total:
   for (const q of SEED_QUESTIONS) {
     qStore.put(q);
   }
+
+  mStore.put({ key: "seedVersion", value: SEED_VERSION });
 
   if (count === 0) {
     mStore.put({ key: "readingText", value: DEFAULT_READING_TEXT });

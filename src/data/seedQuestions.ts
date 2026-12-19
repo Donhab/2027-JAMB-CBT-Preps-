@@ -1,5 +1,10 @@
 import type { Question } from "../types/exam";
 import { computeFingerprint } from "../utils/dedup";
+import { EXTRA_ENGLISH_QUESTIONS } from "./bank/englishBank";
+import { EXTRA_MATH_PHYSICS_QUESTIONS } from "./bank/mathPhysicsBank";
+import { EXTRA_BIO_CHEM_QUESTIONS } from "./bank/bioChemBank";
+import { EXTRA_HUMANITIES_QUESTIONS } from "./bank/humanitiesBank";
+import { EXTRA_ARTS_COMMERCE_QUESTIONS } from "./bank/artsCommerceBank";
 
 type RawSeedQuestion = Omit<Question, "fingerprint">;
 
@@ -1180,7 +1185,16 @@ const RAW_SEEDS: RawSeedQuestion[] = [
   },
 ];
 
-export const SEED_QUESTIONS: Question[] = RAW_SEEDS.map((q) => ({
+const ALL_RAW_SEEDS: RawSeedQuestion[] = [
+  ...RAW_SEEDS,
+  ...EXTRA_ENGLISH_QUESTIONS,
+  ...EXTRA_MATH_PHYSICS_QUESTIONS,
+  ...EXTRA_BIO_CHEM_QUESTIONS,
+  ...EXTRA_HUMANITIES_QUESTIONS,
+  ...EXTRA_ARTS_COMMERCE_QUESTIONS,
+];
+
+export const SEED_QUESTIONS: Question[] = ALL_RAW_SEEDS.map((q) => ({
   ...q,
   fingerprint: computeFingerprint(q.prompt),
 }));
