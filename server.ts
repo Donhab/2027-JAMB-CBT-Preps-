@@ -4,8 +4,6 @@ import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
-import selarWebhookHandler, { getWebhookStatus } from "./api/selar-webhook.js";
-import paystackWebhookHandler from "./api/paystack-webhook.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -125,14 +123,7 @@ interface GenerateRequestBody {
 
 async function createApp() {
   const app = express();
-  app.use(
-    express.json({
-      limit: "2mb",
-      verify: (req, _res, buf) => {
-        (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
-      },
-    })
-  );
+  app.use(express.json({ limit: "2mb" }));
 
   // Health endpoint
   app.get("/api/health", (_req, res) => {
@@ -177,25 +168,6 @@ async function createApp() {
     }
 
     res.json({ ok: true, mode: "full" });
-  });
-
-  // Automated Selar sale webhook (mints single-device Firestore code & emails buyer)
-  app.post("/api/selar-webhook", (req, res) => {
-    void selarWebhookHandler(req, res);
-  });
-
-  // Automated Paystack charge.success webhook (HMAC-SHA512 verified, mints Firestore code & emails buyer)
-  app.post("/api/paystack-webhook", (req, res) => {
-    void paystackWebhookHandler(req, res);
-  });
-
-  // Admin-only webhook readiness check (returns booleans only, never secrets)
-  app.get("/api/selar-webhook/status", (req, res) => {
-    if (!isAuthorizedAdmin(req)) {
-      res.status(401).json({ error: "Admin access is locked." });
-      return;
-    }
-    res.json(getWebhookStatus());
   });
 
   // Admin lock status & controls
