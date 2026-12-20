@@ -286,7 +286,7 @@ export async function reverifyUnlockedSessionOnReload(): Promise<ReloadCheckResu
       if (Number.isFinite(cachedExpiresMs) && cachedExpiresMs > 0 && Date.now() > cachedExpiresMs) {
         return {
           stillValid: false,
-          reason: "Your 24-hour trial has ended. Enter a full access code to continue.",
+          reason: "Your trial has expired, subscribe to continue your preps.",
         };
       }
     }
@@ -329,7 +329,7 @@ export async function reverifyUnlockedSessionOnReload(): Promise<ReloadCheckResu
       if (Date.now() > expiresMs) {
         return {
           stillValid: false,
-          reason: "Your 24-hour trial has ended. Enter a full access code to continue.",
+          reason: "Your trial has expired, subscribe to continue your preps.",
         };
       }
     } else {

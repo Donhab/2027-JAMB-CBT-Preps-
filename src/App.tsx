@@ -94,7 +94,7 @@ function getInitialAccessState(): {
           mode: "gate",
           trialExpiresAtMs: null,
           freeTrialUsed: freeUsedFlag || Boolean(freeExpiresMs && now >= freeExpiresMs),
-          notice: "Your 24-hour trial has ended. Enter an activation code to continue.",
+          notice: "Your trial has expired, subscribe to continue your preps.",
         };
       }
       return {
@@ -119,7 +119,7 @@ function getInitialAccessState(): {
         mode: "gate",
         trialExpiresAtMs: null,
         freeTrialUsed: true,
-        notice: "Your 24-hour free trial has ended. Enter an activation code to continue.",
+        notice: "Your trial has expired, subscribe to continue your preps.",
       };
     }
 
@@ -286,7 +286,7 @@ export default function App() {
         setFreeTrialUsed(true);
         setTrialExpiresAtMs(null);
         setGateNotice(
-          "Your 24-hour free trial has ended on this device. Enter an activation code to continue."
+          "Your trial has expired, subscribe to continue your preps."
         );
         return;
       }
@@ -325,7 +325,7 @@ export default function App() {
     if (freeExpires && now >= freeExpires) {
       setFreeTrialUsed(true);
       setTrialExpiresAtMs(null);
-      setGateNotice("Your 24-hour free trial has ended. Enter an activation code to continue.");
+      setGateNotice("Your trial has expired, subscribe to continue your preps.");
     } else {
       setTrialExpiresAtMs(freeExpires);
       setGateNotice(null);
@@ -335,6 +335,29 @@ export default function App() {
     setActiveSession(null);
     setCompletedResult(null);
     setAdminOpen(false);
+    setAccessMode("gate");
+  }, []);
+
+  const handleResetLocalTrial = useCallback(() => {
+    try {
+      localStorage.removeItem(FREE_TRIAL_EXPIRES_STORAGE_KEY);
+      localStorage.removeItem(FREE_TRIAL_USED_STORAGE_KEY);
+      localStorage.removeItem(UNLOCKED_STORAGE_KEY);
+      localStorage.removeItem(UNLOCKED_CODE_STORAGE_KEY);
+      localStorage.removeItem(UNLOCKED_EXPIRES_STORAGE_KEY);
+      localStorage.removeItem(SAVED_SESSION_KEY);
+    } catch {
+      // ignore storage edge cases
+    }
+    setTrialExpiresAtMs(null);
+    setFreeTrialUsed(false);
+    setNowMs(Date.now());
+    setGateNotice(null);
+    setSavedSession(null);
+    setActiveSession(null);
+    setCompletedResult(null);
+    setAdminOpen(false);
+    setCodeAdminOpen(false);
     setAccessMode("gate");
   }, []);
 
@@ -364,7 +387,7 @@ export default function App() {
         setActiveSession(null);
         setCompletedResult(null);
         setAdminOpen(false);
-        setGateNotice("Your 24-hour trial has ended. Enter an activation code to continue.");
+        setGateNotice("Your trial has expired, subscribe to continue your preps.");
         setAccessMode("gate");
       }
     };
@@ -515,6 +538,7 @@ export default function App() {
         <AdminCodeGeneratorModal
           open={codeAdminOpen}
           onClose={() => setCodeAdminOpen(false)}
+          onResetLocalTrial={handleResetLocalTrial}
         />
       </>
     );
@@ -594,6 +618,7 @@ export default function App() {
       <AdminCodeGeneratorModal
         open={codeAdminOpen}
         onClose={() => setCodeAdminOpen(false)}
+        onResetLocalTrial={handleResetLocalTrial}
       />
     </>
   );

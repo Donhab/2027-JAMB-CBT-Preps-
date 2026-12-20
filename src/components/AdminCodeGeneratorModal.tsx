@@ -26,6 +26,7 @@ import {
 interface AdminCodeGeneratorModalProps {
   open: boolean;
   onClose: () => void;
+  onResetLocalTrial?: () => void;
 }
 
 function getAppBaseUrl(): string {
@@ -109,6 +110,7 @@ async function copyText(text: string): Promise<boolean> {
 export const AdminCodeGeneratorModal: React.FC<AdminCodeGeneratorModalProps> = ({
   open,
   onClose,
+  onResetLocalTrial,
 }) => {
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
@@ -393,6 +395,22 @@ export const AdminCodeGeneratorModal: React.FC<AdminCodeGeneratorModalProps> = (
               <p className="mt-2.5 text-[11px] text-slate-400">
                 24-hour trials start counting down the moment the student unlocks the app and auto-expire automatically—even offline.
               </p>
+
+              {onResetLocalTrial && (
+                <div className="mt-3.5 flex flex-col justify-between gap-2.5 border-t border-slate-800/80 pt-3.5 sm:flex-row sm:items-center">
+                  <p className="text-[11px] text-slate-400">
+                    Testing on this device? Clear the saved trial &amp; unlock state to preview the fresh landing screen.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onResetLocalTrial}
+                    className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-amber-600/60 bg-amber-950/30 px-3.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-900/40 whitespace-nowrap shrink-0"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Reset Trial (This Device)</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Single Code Result */}

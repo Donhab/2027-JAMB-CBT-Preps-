@@ -204,14 +204,14 @@ export const HomeLauncher: React.FC<HomeLauncherProps> = ({
               <span className="sm:hidden">Switch Mode</span>
             </button>
 
-            {isDemoMode || isTrialActive ? (
+            {isTrialActive ? null : isDemoMode ? (
               <button
                 type="button"
                 onClick={onSwitchMode}
                 className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 whitespace-nowrap shrink-0"
               >
                 <Lock className="h-3.5 w-3.5" />
-                <span>{isTrialActive ? "Enter Code" : "Unlock Full App"}</span>
+                <span>Unlock Full App</span>
               </button>
             ) : (
               <button
@@ -241,27 +241,8 @@ export const HomeLauncher: React.FC<HomeLauncherProps> = ({
                 </span>
               </div>
               <p className="mt-1 text-xs leading-relaxed text-slate-200 sm:text-sm">
-                Full access to all 10 JAMB subjects, mocks, and drills is unlocked. When the countdown ends, the screen locks automatically and asks for an activation code.
+                Full access to all 10 JAMB subjects, mocks, and drills is unlocked. When your trial expires, subscribe to continue your preps.
               </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              <a
-                href={buyUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-emerald-700/70 bg-[#101E19] px-3.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-950"
-              >
-                <span>Buy Access Code</span>
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-              <button
-                type="button"
-                onClick={onSwitchMode}
-                className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-500"
-              >
-                <Lock className="h-3.5 w-3.5" />
-                <span>Enter Activation Code</span>
-              </button>
             </div>
           </div>
         )}
@@ -906,6 +887,19 @@ export const HomeLauncher: React.FC<HomeLauncherProps> = ({
             </div>
           )}
         </section>
+
+        {isTrialActive && (
+          <div className="mt-8 text-center">
+            <a
+              href={buyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-medium text-slate-400 underline-offset-4 transition-colors hover:text-emerald-300 hover:underline"
+            >
+              Subscribe now
+            </a>
+          </div>
+        )}
       </main>
     </div>
   );
