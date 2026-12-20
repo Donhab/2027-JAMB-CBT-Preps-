@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://2027-jamb-cbt-preps-j7r2.vercel.app/sitemap.xml

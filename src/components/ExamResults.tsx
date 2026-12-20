@@ -7,6 +7,8 @@ import {
   MessageCircle,
   MinusCircle,
   RotateCcw,
+  Send,
+  Share2,
   XCircle,
 } from "lucide-react";
 import type { ExamAttemptRecord, OptionKey, Question } from "../types/exam";
@@ -49,7 +51,7 @@ export const ExamResults: React.FC<ExamResultsProps> = ({
   const missedCount = attempt.missedQuestionIds.length;
   const isDemoAttempt = isDemoMode || attempt.mode === "demo";
 
-  const whatsappShareUrl = useMemo(() => {
+  const shareLinks = useMemo(() => {
     const appUrl =
       typeof window !== "undefined" && window.location.origin.startsWith("http")
         ? window.location.origin
@@ -76,7 +78,14 @@ export const ExamResults: React.FC<ExamResultsProps> = ({
       appUrl,
     ].join("\n");
 
-    return `https://wa.me/?text=${encodeURIComponent(message)}`;
+    const shortText = `${headline} Try the 24-hour free trial and see if you can beat my score:`;
+
+    return {
+      whatsapp: `https://wa.me/?text=${encodeURIComponent(message)}`,
+      telegram: `https://t.me/share/url?url=${encodeURIComponent(appUrl)}&text=${encodeURIComponent(shortText)}`,
+      facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(appUrl)}&quote=${encodeURIComponent(shortText)}`,
+      x: `https://twitter.com/intent/tweet?text=${encodeURIComponent(shortText)}&url=${encodeURIComponent(appUrl)}`,
+    };
   }, [attempt]);
 
   return (
@@ -234,20 +243,52 @@ export const ExamResults: React.FC<ExamResultsProps> = ({
           </table>
         </div>
 
-        {/* Share on WhatsApp CTA */}
-        <div className="mt-5 flex flex-col gap-3 border-t border-slate-800/80 pt-5 sm:flex-row sm:items-center sm:justify-between">
+        {/* Share Score CTA (WhatsApp, Telegram, Facebook, X) */}
+        <div className="mt-5 flex flex-col gap-3 border-t border-slate-800/80 pt-5 lg:flex-row lg:items-center lg:justify-between">
           <p className="text-xs text-slate-400">
-            Challenge friends or post your result straight to your WhatsApp status.
+            Challenge friends or share your score on WhatsApp, Telegram, Facebook, or X.
           </p>
-          <a
-            href={whatsappShareUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 text-sm font-semibold text-[#062111] transition-colors hover:bg-[#22c35e]"
-          >
-            <MessageCircle className="h-4 w-4" />
-            <span>Share my scores on WhatsApp</span>
-          </a>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a
+              href={shareLinks.whatsapp}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 text-sm font-semibold text-[#062111] transition-colors hover:bg-[#22c35e] sm:flex-initial whitespace-nowrap"
+            >
+              <MessageCircle className="h-4 w-4" />
+              <span>Share my scores on WhatsApp</span>
+            </a>
+            <a
+              href={shareLinks.telegram}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Share score on Telegram"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#0D1613] px-3.5 text-xs font-semibold text-slate-200 transition-colors hover:border-sky-500/70 hover:text-sky-300"
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>Telegram</span>
+            </a>
+            <a
+              href={shareLinks.facebook}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Share score on Facebook"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#0D1613] px-3.5 text-xs font-semibold text-slate-200 transition-colors hover:border-blue-500/70 hover:text-blue-300"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>Facebook</span>
+            </a>
+            <a
+              href={shareLinks.x}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Share score on X"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#0D1613] px-3.5 text-xs font-semibold text-slate-200 transition-colors hover:border-emerald-500/70 hover:text-white"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>X</span>
+            </a>
+          </div>
         </div>
       </section>
 
