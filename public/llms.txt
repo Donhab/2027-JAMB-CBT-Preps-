@@ -1,0 +1,36 @@
+# PremierUTME — 2027 JAMB UTME CBT Simulator
+
+> Mobile-first Computer-Based Test (CBT) simulator designed for Nigerian students preparing for the 2027 JAMB UTME exam.
+
+## Key Facts
+- Live App: https://2027-jamb-cbt-preps-j7r2.vercel.app/
+- Subscription Checkout (Selar): https://selar.com/00019267p0
+- Target Audience: 2027 JAMB UTME candidates in Nigeria
+- Free Trial: Full access for 24 hours with no activation code required
+- Full Access Price: NGN 3,000 one-time lifetime pass (single-device protected)
+- Offline Support: Works in mobile browsers with offline-ready IndexedDB question bank
+
+## Subjects Covered (10 JAMB Subjects, 3,300+ Unique Shuffled Questions)
+- Use of English (60 questions, including Samuel Adekoya's prescribed 2027 reading text *Wounds to Wings: A Journey of Reclamation and Rise*)
+- Mathematics (1,000 unique questions)
+- Physics (1,000 unique questions)
+- Chemistry (1,000 unique questions)
+- Biology (40 questions)
+- Economics (40 questions)
+- Government (40 questions)
+- Literature-in-English (40 questions)
+- Commerce (40 questions)
+- Christian Religious Studies (CRS) (40 questions)
+
+## Exam Modes & Features
+- Standard 60/40 Full UTME Mock (Use of English: 60 questions, 3 elective subjects: 40 questions each, 400-scale scoring, 120-minute timer)
+- Topic Drill Mode with optional instant step-by-step explanations
+- Weak-Spot Retry Queue that automatically tracks missed and skipped questions until mastered
+- Smart non-repeating question and A/B/C/D option shuffling across every session
+- One-tap score sharing to WhatsApp, Telegram, Facebook, and X
+
+## Important Links
+- App Home: https://2027-jamb-cbt-preps-j7r2.vercel.app/
+- Sitemap: https://2027-jamb-cbt-preps-j7r2.vercel.app/sitemap.xml
+- Preview Image: https://2027-jamb-cbt-preps-j7r2.vercel.app/og-image.jpg
+- Buy Full Access: https://selar.com/00019267p0

@@ -1,0 +1,11 @@
+{
+  "name": "PremierUTME – 2027 JAMB UTME CBT Simulator",
+  "short_name": "PremierUTME",
+  "description": "Mobile-first 2027 JAMB UTME CBT simulator across 10 subjects with standard 60/40 timed mocks, 3,300+ shuffled questions, and a 24-hour free trial.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B1210",
+  "theme_color": "#0B1210",
+  "lang": "en-NG",
+  "categories": ["education"]
+}

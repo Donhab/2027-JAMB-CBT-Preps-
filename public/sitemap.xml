@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset
+  xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+  xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+>
   <url>
     <loc>https://2027-jamb-cbt-preps-j7r2.vercel.app/</loc>
     <lastmod>2026-12-20</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
+    <image:image>
+      <image:loc>https://2027-jamb-cbt-preps-j7r2.vercel.app/og-image.jpg</image:loc>
+      <image:title>PremierUTME – 2027 JAMB UTME CBT Simulator</image:title>
+      <image:caption>Practice all 10 JAMB subjects free for 24 hours with 3,300+ shuffled questions and standard 60/40 mocks.</image:caption>
+    </image:image>
   </url>
 </urlset>
